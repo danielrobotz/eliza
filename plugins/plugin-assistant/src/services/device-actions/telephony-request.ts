@@ -131,6 +131,23 @@ export function authoredKeypadRequest(
   }
 }
 
+/**
+ * Words after the name that do not name anyone. "please" and "now" go in any
+ * letter case. "back" and "again" go only in lowercase: a capital "Back" is a
+ * surname ("call Sam Back"), and the address book must still be asked for it.
+ */
+function stripTrailingCallWords(value: string): string {
+  const courtesy =
+    /(?:,?\s+(?:please|now|right\s+now|right\s+away|asap|for\s+me))+$/iu;
+  const lowerOnly = /(?:\s+(?:back|again))+$/u;
+  let current = value;
+  for (;;) {
+    const next = current.replace(courtesy, "").replace(lowerOnly, "");
+    if (next === current) return current;
+    current = next;
+  }
+}
+
 /** The recipient a whole-message call or text command names, as the owner wrote it. */
 export type AuthoredTelephonyTarget =
   | { kind: "number"; number: string }
@@ -152,15 +169,18 @@ export function authoredTelephonyTarget(
   if (!request) return;
   // A greedy name also takes a trailing "please", "again", "back" or "right
   // now", and "Maya's mobile" names Maya: the address book has no "Maya's".
-  const written = (request === "call" ? CALL : TEXT_RECIPIENT)
+  const captured = (request === "call" ? CALL : TEXT_RECIPIENT)
     .exec(text.trim())?.[1]
-    ?.replace(/[.!?]+$/u, "")
-    .replace(new RegExp(`${TRAILING}+$`, "iu"), "")
-    .replace(
-      /['’]s\s+(?:cell(?:\s+phone)?|mobile(?:\s+phone)?|phone|work(?:\s+phone)?|home(?:\s+phone)?|office|landline)(?:\s+(?:number|line))?$/iu,
-      "",
-    )
-    .trim();
+    ?.replace(/[.!?]+$/u, "");
+  const written =
+    captured === undefined
+      ? undefined
+      : stripTrailingCallWords(captured)
+          .replace(
+            /['’]s\s+(?:cell(?:\s+phone)?|mobile(?:\s+phone)?|phone|work(?:\s+phone)?|home(?:\s+phone)?|office|landline)(?:\s+(?:number|line))?$/iu,
+            "",
+          )
+          .trim();
   if (!written) return { request };
   if (/^[+\d(]/.test(written)) {
     try {
