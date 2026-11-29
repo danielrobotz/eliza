@@ -599,7 +599,7 @@ function routed(routes: readonly LocalRoute[]) {
   }
 }
 
-it.effect('Read and save through the owner\'s client, adopting only the committed target (spec/notes/client.md, "Story: Read and save a note under the current connection"; spec/notes/read.md, "Wire and authored content have different boundaries")', effect () => {
+it.effect('Read and save through the owner\'s client, adopting only the committed target (spec/notes/client.md, "Story: Read and save a note under the current connection"; spec/notes/read.md, "Wire and authored content have different boundaries"; spec/notes/records.md, "A read by a title no saved note has reads nothing and offers the one note whose title holds it")', effect () => {
   const f = fixture()
   const notes = notesOver(f, { threeDayTrash: true })
   const client = createNotesClient(routed(notesRoutes(notes)))
@@ -629,6 +629,29 @@ it.effect('Read and save through the owner\'s client, adopting only the committe
   const erased = try promise(() => client.eraseTrash({ scope: "entry", expectedRevision: state.revision, id: row.note.id, deletedAt: row.deletedAt }))
   assert.deepEqual([erased.erased, erased.recordingCleanup, erased.state.trash], [1, [], []])
   assert.deepEqual(try promise(() => client.readTrashRecordingCleanup()), [])
+  const plan = try promise(() => client.interact("create-note", { content: "Taco Night Plan\nTortillas, carnitas", forceNew: true }))
+  const bank = try promise(() => client.interact("create-note", { content: "Errands\nbank", forceNew: true }))
+  const post = try promise(() => client.interact("create-note", { content: "Errands\npost office", forceNew: true }))
+  const readBy = (params: Record<string, unknown>) => promise(() => notesInteract(notes, "get-note", params))
+  const near = try readBy({ title: "Taco Night" })
+  const exact = try readBy({ title: "Taco Night Plan" })
+  const shared = try readBy({ title: "Errands" })
+  const byText = try readBy({ query: "carnitas" })
+  const byId = try readBy({ id: plan.note?.id })
+  const shown = (result: Awaited<ReturnType<typeof notesInteract>>) => result.success ? result.data?.note.id : result.code
+  const throughClient = try exit(promise(() => client.interact("get-note", { title: "Taco Night" })))
+  assert.deepEqual([
+    shown(near), near.text,
+    shown(exact), shown(byText), shown(byId), shown(shared),
+    Exit.isFailure(throughClient),
+    (try promise(() => client.readState())).revision,
+  ], [
+    "NOTES_NOT_FOUND", "No note matches.",
+    plan.note?.id, plan.note?.id, plan.note?.id, "NOTES_AMBIGUOUS_NOTE",
+    true,
+    post.state.revision,
+  ])
+  assert.deepEqual([bank.note?.title, post.note?.title], ["Errands", "Errands"])
 })
 
 it.effect('Read one note via get-note by exact title, unique query, or ID and refuse ambiguous matches (spec/notes/records.md, "A read by a title no saved note has reads nothing and offers the one note whose title holds it"; spec/notes/records.md, "Story: Keep my notes as one collection the agent edits only as I asked")', effect () => {
